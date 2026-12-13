@@ -90,6 +90,7 @@ func account(w http.ResponseWriter, r *http.Request) {
 		err = db.QueryRow(`SELECT id,name FROM users WHERE email=$1 AND password_hash=crypt($2,password_hash)`, in.Email, in.Password).Scan(&id, &name)
 	}
 	if err != nil {
+		log.Println("auth:", err)
 		fail(w, 401, "Could not sign in. Check your details, or the email is already registered")
 		return
 	}
