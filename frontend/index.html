@@ -1,57 +1,70 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GreenFlow</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-body{background:#080B08;color:#F5F7F5;font:16px/1.5 system-ui,sans-serif;max-width:780px;margin:auto;padding:16px}
-section{background:#151C15;border:1px solid #23361f;border-radius:14px;padding:16px;margin:12px 0}
-input,select,textarea,button{font:inherit;background:#101610;color:inherit;border:1px solid #2c4526;border-radius:8px;padding:7px 10px;margin:3px}
-button{cursor:pointer}button.go{background:#76FF03;color:#080B08;font-weight:700}
-.row{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.row span{flex:1;min-width:150px}.done span{text-decoration:line-through;color:#929C92}
-#ring{width:120px;height:120px;border-radius:50%;display:grid;place-items:center;transition:.4s;margin:auto}
-#ring b{background:#151C15;width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-size:24px}
-#heat{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:11px;gap:3px;overflow-x:auto}
-#heat i{background:#1d261d;border-radius:2px}textarea{width:95%}[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:#080B08;color:#F5F7F5;font:15px/1.6 Sora,system-ui,sans-serif}
+a{color:#A3FF57;text-decoration:none}h1{margin:0 0 16px;font-size:26px}h3{margin:0 0 8px}
+input,select,textarea,button,.btn{font:inherit;background:#101610;color:#F5F7F5;border:1px solid #2b4023;border-radius:10px;padding:9px 13px;max-width:100%}
+button,.btn{cursor:pointer;display:inline-block}button:hover,.btn:hover{border-color:#76FF03}.go{background:#76FF03;color:#081004;border:0;font-weight:700}
+:focus-visible{outline:2px solid #76FF03}
+nav{position:fixed;inset:0 auto 0 0;width:200px;background:#101610;padding:20px 12px;display:flex;flex-direction:column;gap:4px}
+nav b{font-size:20px;color:#76FF03;margin:0 8px 16px}nav a{color:#c5cec5;padding:10px 12px;border-radius:10px}nav a.on{background:#76FF03;color:#081004;font-weight:700}
+main{margin-left:200px;padding:76px 28px 40px;max-width:1150px}
+#fire{position:fixed;top:14px;right:18px;background:#1d2a12;border:1px solid #76FF03;border-radius:30px;padding:7px 16px;font-weight:700;z-index:2}
+.card{background:#151C15;border:1px solid #22331d;border-radius:18px;padding:20px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}.grid .card{margin:0}
+.quote{background:linear-gradient(120deg,#1f3a10,#151C15);font-size:19px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.task{padding:12px 0;border-bottom:1px solid #22331d}.task a:not(.btn){flex:1;min-width:160px;color:#F5F7F5}.done a:not(.btn){text-decoration:line-through;color:#929C92}
+small{color:#929C92}input[type=checkbox]{width:22px;height:22px;accent-color:#76FF03}
+.ring{width:140px;height:140px;border-radius:50%;display:grid;place-items:center;margin:auto}.ring b{width:112px;height:112px;border-radius:50%;background:#151C15;display:grid;place-items:center;font-size:26px}
+.badge{text-align:center;font-size:40px}.badge p{font-size:15px;margin:4px}.locked{filter:grayscale(1);opacity:.4}
+#heat{display:grid;grid-template-rows:repeat(7,12px);grid-auto-flow:column;grid-auto-columns:12px;gap:3px;overflow-x:auto}#heat i{background:#222d22;border-radius:3px}
+textarea{width:100%}#msg{color:#ffb36b}[hidden]{display:none!important}
+@media(max-width:700px){nav{inset:auto 0 0;width:auto;flex-direction:row;overflow-x:auto;padding:8px;z-index:3}nav b{display:none}nav a{white-space:nowrap}main{margin:0;padding:70px 14px 90px}}
 </style>
-<h1>GreenFlow</h1>
-<section id="login"><input id="nm" placeholder="Name (new users)"><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password (8+)"><button class="go" onclick="sign('login')">Log in</button><button onclick="sign('register')">Register</button></section>
-<main id="app" hidden>
-<div class="row"><span id="hi"></span><input type="date" id="day" onchange="load()"><button onclick="arch=!arch;load()">Archive</button><button onclick="localStorage.clear();location.reload()">Log out</button></div>
-<section><div id="ring"><b id="pct"></b></div><p id="sum" style="text-align:center"></p></section>
-<section><h2 id="head">Tasks</h2><div class="row"><input id="t" placeholder="Task title"><input type="date" id="s"><input type="date" id="e"><select id="p"><option value="1">High</option><option value="2" selected>Medium</option><option value="3">Low</option></select><button class="go" onclick="add()">Add task</button></div><div id="list"></div></section>
-<section><h2>Last 12 months</h2><div id="heat"></div></section>
-<section><h2>AI planner</h2><textarea id="g" placeholder="Java, DSA and Spring Boot"></textarea><div class="row">From <input type="date" id="ps"> to <input type="date" id="pe"> <input id="h" type="number" value="3" min="1" max="12" style="width:60px"> hours a day <button class="go" onclick="gen()">Generate plan</button></div><div id="prev"></div></section>
-</main>
-<p id="msg" role="alert"></p>
+<nav id="nav" hidden></nav><div id="fire" hidden></div><main><p id="msg" role="alert"></p><div id="view"></div></main>
 <script>
-const $=i=>document.getElementById(i),iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
-let arch=false,draft=[];
-for(const i of['day','s','e','ps','pe'])$(i).value=iso(new Date);
-async function api(path,method='GET',body){
- const r=await fetch('/api/'+path,{method,headers:{Authorization:'Bearer '+localStorage.token},body:body&&JSON.stringify(body)}),j=await r.json();
- if(!r.ok){if(r.status==401&&path!='login'){localStorage.clear();$('app').hidden=true;$('login').hidden=false}$('msg').textContent=j.error;throw j}
- $('msg').textContent='';return j}
-async function sign(k){const j=await api(k,'POST',{name:$('nm').value,email:$('em').value,password:$('pw').value});localStorage.token=j.token;localStorage.name=j.name;load()}
-function el(tag,text,fn){const x=document.createElement(tag);x.textContent=text;if(fn)x.onclick=fn;return x}
-const put=(id,b)=>api('tasks/'+id,'PUT',b).then(load);
-async function load(){
- $('login').hidden=true;$('app').hidden=false;$('hi').textContent='Hello, '+localStorage.name;
- const day=$('day').value,list=await api(`tasks?day=${day}&archived=${arch?1:0}`),st=await api('stats?day='+iso(new Date));
- $('head').textContent=arch?'Archived tasks':'Tasks for '+day;$('list').replaceChildren();
- if(!list.length)$('list').append(el('p',arch?'Nothing archived.':'No tasks for this day. Add one above.'));
- for(const t of list){const r=el('div','');r.className='row'+(t.done?' done':'');
-  if(!arch){const c=el('input','');c.type='checkbox';c.checked=t.done;c.onchange=()=>put(t.id,{day,done:c.checked});r.append(c)}
-  r.append(el('span',`${t.title} · ${['High','Medium','Low'][t.priority-1]}`));
-  const edit=scope=>{const v=prompt('New title',t.title);if(v)put(t.id,{scope,day,title:v})};
-  if(arch)r.append(el('button','Restore',()=>put(t.id,{archived:false})),el('button','Delete forever',()=>confirm('Delete this task and its history?')&&api('tasks/'+t.id,'DELETE').then(load)));
-  else r.append(el('button','Edit this day',()=>edit('day')),el('button','Edit all',()=>edit('all')),el('button','Archive',()=>put(t.id,{archived:true})));
-  $('list').append(r)}
- const done=list.filter(t=>t.done).length,n=arch?0:list.length,p=n?Math.round(done/n*1000)/10:0;
- $('ring').style.background=`conic-gradient(#76FF03 ${p}%,#23361f 0)`;$('pct').textContent=p+'%';
- $('sum').textContent=`${done} of ${n} done. Streak ${st.streak}, longest ${st.longest}, ${st.total} completed this year.`;
- $('heat').replaceChildren();
- for(let i=364;i>=0;i--){const d=new Date;d.setDate(d.getDate()-i);const k=iso(d),[a,b]=st.heat[k]||[0,0],c=el('i','');
-  if(a)c.style.background=['#24541a','#3a8c12','#56c20a','#76FF03'][Math.ceil(a/b*4)-1];c.title=`${k}: ${a} of ${b} (${b?Math.round(a/b*100):0}%)`;$('heat').append(c)}}
-async function add(){await api('tasks','POST',[{title:$('t').value,start:$('s').value,end:$('e').value,priority:+$('p').value}]);$('t').value='';load()}
-async function gen(){$('prev').textContent='Planning…';try{const j=await api('plan','POST',{goal:$('g').value,start:$('ps').value,end:$('pe').value,hours:+$('h').value});draft=j.tasks;show(j.source)}catch{$('prev').textContent=''}}
-function show(src){$('prev').replaceChildren(el('p',`${draft.length} tasks from ${src}. Edit or remove, then save.`),el('button','Save plan',async()=>{if(confirm('Add these tasks? Existing tasks stay unchanged.')){await api('tasks','POST',draft);$('prev').replaceChildren();load()}}));
- draft.forEach((t,i)=>{const r=el('div','');r.className='row';const x=el('input','');x.value=t.title;x.style.flex=1;x.oninput=()=>t.title=x.value;r.append(el('small',t.start),x,el('button','Remove',()=>{draft.splice(i,1);show(src)}));$('prev').append(r)})}
-if(localStorage.token)load();
+const $=i=>document.getElementById(i),iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),today=()=>iso(new Date);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const Q=['Small steps every day beat one big push.','Finish one thing before you start the next.','Practice turns confusion into skill.','You do not need a perfect day, only a started one.','Consistency is built on ordinary days.','Hard today, familiar next week.','Rest is part of the plan, quitting is not.'];
+let all=[],st={},draft=[],src='';
+async function api(path,method='GET',body){const r=await fetch('/api/'+path,{method,headers:{Authorization:'Bearer '+localStorage.token},body:body&&JSON.stringify(body)}),j=await r.json();
+ if(!r.ok){if(r.status==401&&path!='login'&&path!='register'){localStorage.clear();login()}$('msg').textContent=j.error;throw j}$('msg').textContent='';return j}
+function login(){$('nav').hidden=$('fire').hidden=true;$('view').innerHTML=`<div class="card" style="max-width:380px;margin:auto"><h1>🌱 GreenFlow</h1><p>Plan your goals. Finish today's tasks. Keep your streak.</p><input id="nm" placeholder="Name (new users)" style="width:100%"><p><input id="em" type="email" placeholder="Email" style="width:100%"></p><input id="pw" type="password" placeholder="Password (8+ characters)" style="width:100%"><p class="row"><button class="go" onclick="sign('login')">Log in</button><button onclick="sign('register')">Register</button></p></div>`}
+async function sign(k){const j=await api(k,'POST',{name:$('nm').value,email:$('em').value,password:$('pw').value});localStorage.token=j.token;localStorage.name=j.name;location.hash='dashboard';render()}
+const live=t=>t.start<=today()&&t.end>=today();
+const row=t=>`<div class="row task ${t.done?'done':''}">${live(t)?`<input type="checkbox" aria-label="Done" ${t.done?'checked':''} onchange="put(${t.id},{day:today(),done:this.checked})">`:'📅'}<a href="#task/${t.id}">${esc(t.title)}<br><small>${t.start}${t.end!=t.start?' to '+t.end:''} · ${['High','Medium','Low'][t.priority-1]} priority</small></a><a class="btn" href="#task/${t.id}">Details</a></div>`;
+const rows=(a,empty)=>a.map(row).join('')||`<p><small>${empty}</small></p>`;
+async function put(id,b){await api('tasks/'+id,'PUT',b);render()}
+async function del(id){if(window.confirm('Delete this task and its history?')){await api('tasks/'+id,'DELETE');render()}}
+const BADGES=()=>[['👣','First step','Complete 1 task',st.total>=1],['🔥','Consistent','3-day streak',st.longest>=3],['⚔️','Week warrior','7-day streak',st.longest>=7],['🏆','Monthly champion','30-day streak',st.longest>=30],['🎯','Task master','Complete 100 tasks',st.total>=100],['🚀','Unstoppable','Complete 500 tasks',st.total>=500]];
+const badges=()=>`<div class="grid">${BADGES().map(([i,n,d,ok])=>`<div class="card badge ${ok?'':'locked'}">${i}<p><b>${n}</b></p><p><small>${d} · ${ok?'Unlocked':'Locked'}</small></p></div>`).join('')}</div>`;
+const search=(name,url,q)=>`<a class="btn" target="_blank" rel="noopener" href="${url}${encodeURIComponent(q)}">${name}</a>`;
+function detail(t){const q=t.title.replace(/^.*?: /,'').replace(/\(.*?\)/g,'').trim();return `<p><a href="#tasks">← All tasks</a></p><h1>${esc(t.title)}</h1><div class="card">${row(t)}<h3>What to do</h3><p style="white-space:pre-line">${esc(t.notes)||'No details yet. Add them below.'}</p><div class="row">${/^https?:\/\//.test(t.link)?`<a class="btn go" target="_blank" rel="noopener" href="${esc(t.link)}">Open task link</a>`:''}${search('Watch on YouTube','https://www.youtube.com/results?search_query=',q)}${search('Practise on LeetCode','https://leetcode.com/problemset/?search=',q)}${search('Search Google','https://www.google.com/search?q=',q)}</div></div>
+<div class="card"><h3>Edit details</h3><textarea id="no" rows="4" placeholder="Steps or notes">${esc(t.notes)}</textarea><p><input id="li" placeholder="https://link-to-solve" value="${esc(t.link)}" style="width:100%"></p><button class="go" onclick="put(${t.id},{notes:$('no').value,link:$('li').value.trim()})">Save details</button></div>
+<div class="card row"><input id="ti" value="${esc(t.title)}" style="flex:1"><button onclick="put(${t.id},{scope:'day',day:today(),title:$('ti').value})" ${live(t)?'':'hidden'}>Rename today only</button><button onclick="put(${t.id},{scope:'all',title:$('ti').value})">Rename all days</button><button onclick="put(${t.id},{archived:true}).then(()=>location.hash='tasks')">Archive</button></div>`}
+async function render(){
+ if(!localStorage.token)return login();
+ const [page,id]=(location.hash.slice(1)||'dashboard').split('/');
+ [all,st]=await Promise.all([api('tasks?all=1&day='+today()),api('stats?day='+today())]);
+ $('nav').hidden=$('fire').hidden=false;$('fire').textContent=`🔥 ${st.streak} day streak`;
+ $('nav').innerHTML='<b>🌱 GreenFlow</b>'+[['dashboard','🏠 Dashboard'],['tasks','✅ Tasks'],['planner','🤖 AI planner'],['progress','📈 Progress'],['badges','🏅 Badges'],['archive','🗄️ Archive']].map(([k,n])=>`<a href="#${k}" class="${k==page?'on':''}">${n}</a>`).join('')+'<a href="#" onclick="localStorage.clear();location.reload()">Log out</a>';
+ let h='';const now=all.filter(live),done=now.filter(t=>t.done).length,p=now.length?Math.round(done/now.length*100):0;
+ if(page=='dashboard')h=`<h1>Hello, ${esc(localStorage.name)}</h1><div class="card quote">💡 ${Q[Math.floor(Date.parse(today())/864e5)%Q.length]}<br><small>Quote of the day</small></div>
+ <div class="grid" style="margin-bottom:16px"><div class="card"><div class="ring" style="background:conic-gradient(#76FF03 ${p}%,#23361f 0)"><b>${p}%</b></div></div><div class="card"><h3>Today</h3>${done} done<br>${now.length-done} pending<br>${all.filter(t=>t.end<today()).length} past tasks</div><div class="card"><h3>Streak</h3>🔥 Current: ${st.streak}<br>Longest: ${st.longest}<br>Completed this year: ${st.total}</div></div>
+ <div class="card"><h3>Today's tasks</h3>${rows(now,'Nothing for today. Add a task or make a plan.')}</div><div class="card"><h3>Coming up</h3>${rows(all.filter(t=>t.start>today()).slice(0,5),'No upcoming tasks.')}</div>`;
+ else if(page=='tasks')h=`<h1>All tasks</h1><div class="card row"><input id="t" placeholder="Task title"><input type="date" id="s" value="${today()}"><input type="date" id="e" value="${today()}"><select id="pr"><option value="1">High</option><option value="2" selected>Medium</option><option value="3">Low</option></select><input id="l" placeholder="Link (optional)"><button class="go" onclick="add()">Add task</button></div><div class="card"><input placeholder="Search tasks" oninput="$('al').innerHTML=rows(all.filter(t=>t.title.toLowerCase().includes(this.value.toLowerCase())),'No match.')"><div id="al">${rows(all,'No tasks yet.')}</div></div>`;
+ else if(page=='task'){const t=all.find(t=>t.id==id);h=t?detail(t):'<p>Task not found.</p>'}
+ else if(page=='planner')h=`<h1>AI planner</h1><div class="card"><textarea id="g" rows="3" placeholder="Java, DSA, Spring Boot (separate topics with commas)"></textarea><div class="row">From <input type="date" id="ps" value="${today()}"> to <input type="date" id="pe" value="${iso(new Date(Date.now()+29*864e5))}"><input id="h" type="number" value="3" min="1" max="12" style="width:75px"> hours a day <label><input type="checkbox" id="su" checked> Include Sundays</label><button class="go" onclick="gen()">Generate plan</button></div></div><div id="prev"></div>`;
+ else if(page=='progress')h=`<h1>Progress</h1><div class="card"><h3>Last 12 months</h3><div id="heat"></div></div>`;
+ else if(page=='badges')h=`<h1>Badges</h1>${badges()}`;
+ else{const a=await api('tasks?archived=1&day='+today());h=`<h1>Archive</h1><div class="card">${a.map(t=>`<div class="row task"><span style="flex:1">${esc(t.title)}</span><button onclick="put(${t.id},{archived:false})">Restore</button><button onclick="del(${t.id})">Delete forever</button></div>`).join('')||'Nothing archived.'}</div>`}
+ $('view').innerHTML=h;
+ if(page=='planner'&&draft.length)show();
+ if(page=='progress')for(let i=364;i>=0;i--){const d=new Date;d.setDate(d.getDate()-i);const k=iso(d),[a,b]=st.heat[k]||[0,0],c=document.createElement('i');if(a)c.style.background=['#24541a','#3a8c12','#56c20a','#76FF03'][Math.ceil(a/b*4)-1];c.title=`${k}: ${a} of ${b} done`;$('heat').append(c)}
+}
+async function add(){await api('tasks','POST',[{title:$('t').value,start:$('s').value,end:$('e').value,priority:+$('pr').value,link:$('l').value.trim()}]);render()}
+async function gen(){$('prev').textContent='Planning…';try{const j=await api('plan','POST',{goal:$('g').value,start:$('ps').value,end:$('pe').value,hours:+$('h').value,sundays:$('su').checked});draft=j.tasks;src=j.source;show()}catch{$('prev').textContent=''}}
+function show(){$('prev').innerHTML=draft.length?`<div class="card"><div class="row"><span style="flex:1">${draft.length} tasks from ${src}</span><button class="go" onclick="save()">Save plan</button></div>${draft.map((t,i)=>`<div class="row task"><small>${t.start}</small><input style="flex:1" value="${esc(t.title)}" oninput="draft[${i}].title=this.value"><button onclick="draft.splice(${i},1);show()">Remove</button></div>`).join('')}</div>`:''}
+async function save(){if(!window.confirm('Add these tasks? Existing tasks stay unchanged.'))return;await api('tasks','POST',draft);draft=[];location.hash='dashboard'}
+onhashchange=render;render();
 </script></html>
