@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
@@ -63,9 +64,9 @@ func auth(f func(http.ResponseWriter, *http.Request, int)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), ".")
 		if len(p) == 3 && p[0] == head && hmac.Equal([]byte(p[2]), []byte(sign(p[0]+"."+p[1]))) {
-			var c struct{ Sub, Exp int64 }
+			var c struct{ Sub, Exp, W int64 }
 			b, _ := b64.DecodeString(p[1])
-			if json.Unmarshal(b, &c) == nil && c.Exp > time.Now().Unix() {
+			if json.Unmarshal(b, &c) == nil && c.Exp > time.Now().Unix() && (c.W == 1) == (r.URL.Path == "/api/widget") {
 				f(w, r, int(c.Sub))
 				return
 			}
@@ -75,6 +76,36 @@ func auth(f func(http.ResponseWriter, *http.Request, int)) http.HandlerFunc {
 }
 func okLink(l string) bool {
 	return l == "" || strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
+}
+
+// widgetToken gives a one-year token that can only read /api/widget.
+func widgetToken(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Email, Password string }
+	if !read(w, r, &in) {
+		return
+	}
+	var id int
+	if err := db.QueryRow(`SELECT id FROM users WHERE email=$1 AND password_hash=crypt($2,password_hash)`, strings.ToLower(strings.TrimSpace(in.Email)), in.Password).Scan(&id); err != nil {
+		fail(w, 401, "Wrong email or password")
+		return
+	}
+	p, _ := json.Marshal(map[string]int64{"sub": int64(id), "w": 1, "exp": time.Now().AddDate(1, 0, 0).Unix()})
+	s := head + "." + b64.EncodeToString(p)
+	out(w, 200, map[string]string{"token": s + "." + sign(s)})
+}
+func widget(w http.ResponseWriter, r *http.Request, u int) {
+	a, b := httptest.NewRecorder(), httptest.NewRecorder()
+	list(a, r, u)
+	stats(b, r, u)
+	if a.Code != 200 || b.Code != 200 {
+		fail(w, 500, "Widget data failed")
+		return
+	}
+	var tasks []Task
+	var st struct{ Streak int }
+	json.Unmarshal(a.Body.Bytes(), &tasks)
+	json.Unmarshal(b.Body.Bytes(), &st)
+	out(w, 200, map[string]any{"streak": st.Streak, "tasks": tasks})
 }
 func account(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Name, Email, Password string }
@@ -348,6 +379,8 @@ func main() {
 	m.HandleFunc("POST /api/tasks", auth(create))
 	m.HandleFunc("PUT /api/tasks/{id}", auth(update))
 	m.HandleFunc("DELETE /api/tasks/{id}", auth(remove))
+	m.HandleFunc("POST /api/widget-token", widgetToken)
+	m.HandleFunc("GET /api/widget", auth(widget))
 	m.HandleFunc("GET /api/stats", auth(stats))
 	m.HandleFunc("POST /api/plan", auth(plan))
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { out(w, 200, db.Ping() == nil) })

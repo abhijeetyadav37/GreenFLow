@@ -1,0 +1,172 @@
+name: Build Android widget
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v5
+        with: {gradle-version: '8.7'}
+      - name: Write app source
+        run: |
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          mkdir -p app
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.greenflow.widget'
+            compileSdk 34
+            defaultConfig { applicationId 'com.greenflow.widget'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <application android:label="GreenFlow" android:allowBackup="false">
+          <activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+          <receiver android:name=".W" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/info"/></receiver>
+          </application></manifest>
+          EOF
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/info.xml <<'EOF'
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="250dp" android:minHeight="110dp" android:resizeMode="horizontal|vertical" android:updatePeriodMillis="1800000" android:initialLayout="@layout/w"/>
+          EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/bg.xml <<'EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#F0101610"/><corners android:radius="20dp"/><stroke android:width="1dp" android:color="#76FF03"/></shape>
+          EOF
+          mkdir -p app/src/main/res/layout
+          cat > app/src/main/res/layout/w.xml <<'EOF'
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="14dp" android:background="@drawable/bg">
+          <TextView android:id="@+id/head" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="GreenFlow" android:textColor="#76FF03" android:textSize="17sp" android:textStyle="bold"/>
+          <TextView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:text="Open the GreenFlow app and connect" android:textColor="#F5F7F5" android:textSize="14sp"/>
+          <TextView android:id="@+id/again" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="end" android:text="↻ Refresh" android:textColor="#A3FF57"/>
+          </LinearLayout>
+          EOF
+          mkdir -p app/src/main/java/com/greenflow/widget
+          cat > app/src/main/java/com/greenflow/widget/W.java <<'EOF'
+          package com.greenflow.widget;
+          
+          import android.app.PendingIntent;
+          import android.appwidget.*;
+          import android.content.*;
+          import android.net.Uri;
+          import android.widget.RemoteViews;
+          import java.io.*;
+          import java.net.*;
+          import java.text.SimpleDateFormat;
+          import java.util.*;
+          import org.json.*;
+          
+          public class W extends AppWidgetProvider {
+            static final String SITE = "https://greenflow-u54a.onrender.com";
+          
+            static String http(String path, String token, String body) throws Exception {
+              HttpURLConnection c = (HttpURLConnection) new URL(SITE + path).openConnection();
+              c.setConnectTimeout(8000);
+              c.setReadTimeout(body == null ? 20000 : 90000);
+              if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+              if (body != null) {
+                c.setDoOutput(true);
+                try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes("UTF-8")); }
+              }
+              if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+              try (InputStream in = c.getInputStream(); Scanner s = new Scanner(in, "UTF-8")) {
+                return s.useDelimiter("\\A").next();
+              }
+            }
+          
+            @Override public void onUpdate(Context x, AppWidgetManager m, int[] ids) {
+              final PendingResult done = goAsync();
+              new Thread(() -> { refresh(x); done.finish(); }).start();
+            }
+          
+            static void refresh(Context x) {
+              SharedPreferences p = x.getSharedPreferences("g", 0);
+              String token = p.getString("t", null), head = p.getString("h", "GreenFlow"), list = p.getString("l", "");
+              if (token == null) list = "Open the GreenFlow app and connect";
+              else try {
+                String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+                JSONObject j = new JSONObject(http("/api/widget?day=" + day, token, null));
+                JSONArray a = j.getJSONArray("tasks");
+                StringBuilder b = new StringBuilder();
+                int finished = 0;
+                for (int i = 0; i < a.length(); i++) {
+                  JSONObject t = a.getJSONObject(i);
+                  if (t.getBoolean("done")) finished++;
+                  if (i < 6) b.append(t.getBoolean("done") ? "\u2705 " : "\u2B1C ").append(t.getString("title")).append('\n');
+                }
+                head = "\uD83D\uDD25 " + j.getInt("streak") + " day streak  \u00B7  " + finished + "/" + a.length();
+                list = a.length() == 0 ? "No tasks for today" : b.toString();
+                p.edit().putString("h", head).putString("l", list).apply();
+              } catch (Exception e) {
+                list = "Could not refresh, tap \u21BB to retry\n" + list;
+              }
+              RemoteViews v = new RemoteViews(x.getPackageName(), R.layout.w);
+              v.setTextViewText(R.id.head, head);
+              v.setTextViewText(R.id.list, list);
+              ComponentName me = new ComponentName(x, W.class);
+              AppWidgetManager m = AppWidgetManager.getInstance(x);
+              int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+              v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(x, 0, new Intent(Intent.ACTION_VIEW, Uri.parse(SITE)), flags));
+              Intent again = new Intent(x, W.class).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, m.getAppWidgetIds(me));
+              v.setOnClickPendingIntent(R.id.again, PendingIntent.getBroadcast(x, 0, again, flags));
+              m.updateAppWidget(me, v);
+            }
+          }
+          EOF
+          mkdir -p app/src/main/java/com/greenflow/widget
+          cat > app/src/main/java/com/greenflow/widget/Main.java <<'EOF'
+          package com.greenflow.widget;
+          
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.widget.*;
+          import org.json.JSONObject;
+          
+          public class Main extends Activity {
+            @Override public void onCreate(Bundle s) {
+              super.onCreate(s);
+              LinearLayout l = new LinearLayout(this);
+              l.setOrientation(LinearLayout.VERTICAL);
+              l.setPadding(48, 96, 48, 48);
+              EditText email = new EditText(this), pass = new EditText(this);
+              email.setHint("GreenFlow email");
+              email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+              pass.setHint("Password");
+              pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+              Button go = new Button(this);
+              go.setText("Connect widget");
+              TextView msg = new TextView(this);
+              l.addView(email); l.addView(pass); l.addView(go); l.addView(msg);
+              setContentView(l);
+              go.setOnClickListener(view -> {
+                msg.setText("Connecting, this can take a minute...");
+                new Thread(() -> {
+                  String result;
+                  try {
+                    String body = new JSONObject().put("email", email.getText().toString()).put("password", pass.getText().toString()).toString();
+                    String token = new JSONObject(W.http("/api/widget-token", null, body)).getString("token");
+                    getSharedPreferences("g", 0).edit().clear().putString("t", token).apply();
+                    W.refresh(getApplicationContext());
+                    result = "Connected. Now add the GreenFlow widget to your home screen.";
+                  } catch (Exception e) {
+                    result = "Could not connect: " + e.getMessage();
+                  }
+                  final String r = result;
+                  runOnUiThread(() -> msg.setText(r));
+                }).start();
+              });
+            }
+          }
+          EOF
+      - run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v6
+        with: {name: greenflow-widget, path: app/build/outputs/apk/debug/app-debug.apk}
