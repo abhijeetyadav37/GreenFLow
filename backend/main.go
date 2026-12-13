@@ -32,6 +32,8 @@ type Task struct {
 	Start    string `json:"start"`
 	End      string `json:"end"`
 	Done     bool   `json:"done"`
+	Link     string `json:"link"`
+	Notes    string `json:"notes"`
 }
 
 func out(w http.ResponseWriter, code int, v any) {
@@ -71,6 +73,9 @@ func auth(f func(http.ResponseWriter, *http.Request, int)) http.HandlerFunc {
 		fail(w, 401, "Please log in again")
 	}
 }
+func okLink(l string) bool {
+	return l == "" || strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
+}
 func account(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Name, Email, Password string }
 	if !read(w, r, &in) {
@@ -97,14 +102,16 @@ func account(w http.ResponseWriter, r *http.Request) {
 	out(w, 200, map[string]string{"token": token(id), "name": name})
 }
 func list(w http.ResponseWriter, r *http.Request, u int) {
-	q := `SELECT t.id,COALESCE(s.title,t.title),t.priority,t.start_date::text,t.end_date::text,COALESCE(s.done,false)
+	q := `SELECT t.id,COALESCE(s.title,t.title),t.priority,t.start_date::text,t.end_date::text,COALESCE(s.done,false),t.link,t.notes
 	FROM tasks t LEFT JOIN day_state s ON s.task_id=t.id AND s.day=$2::date WHERE t.user_id=$1 AND `
 	if r.URL.Query().Get("archived") == "1" {
 		q += `t.archived AND $2::date IS NOT NULL`
+	} else if r.URL.Query().Get("all") == "1" {
+		q += `NOT t.archived AND $2::date IS NOT NULL`
 	} else {
 		q += `NOT t.archived AND $2::date BETWEEN t.start_date AND t.end_date`
 	}
-	rows, err := db.Query(q+" ORDER BY t.priority,t.id", u, r.URL.Query().Get("day"))
+	rows, err := db.Query(q+" ORDER BY t.start_date,t.priority,t.id", u, r.URL.Query().Get("day"))
 	if err != nil {
 		fail(w, 400, "Could not load tasks")
 		return
@@ -113,7 +120,7 @@ func list(w http.ResponseWriter, r *http.Request, u int) {
 	res := []Task{}
 	for rows.Next() {
 		var t Task
-		rows.Scan(&t.ID, &t.Title, &t.Priority, &t.Start, &t.End, &t.Done)
+		rows.Scan(&t.ID, &t.Title, &t.Priority, &t.Start, &t.End, &t.Done, &t.Link, &t.Notes)
 		res = append(res, t)
 	}
 	out(w, 200, res)
@@ -137,7 +144,10 @@ func create(w http.ResponseWriter, r *http.Request, u int) {
 			fail(w, 400, "Title is required")
 			return
 		}
-		if _, err := tx.Exec(`INSERT INTO tasks(user_id,title,priority,start_date,end_date) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, u, t.Title, t.Priority, t.Start, t.End); err != nil {
+		if !okLink(t.Link) {
+			t.Link = ""
+		}
+		if _, err := tx.Exec(`INSERT INTO tasks(user_id,title,priority,start_date,end_date,link,notes) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, u, t.Title, t.Priority, t.Start, t.End, t.Link, t.Notes); err != nil {
 			fail(w, 400, "Check the dates")
 			return
 		}
@@ -154,6 +164,7 @@ func update(w http.ResponseWriter, r *http.Request, u int) {
 		Scope, Day     string
 		Title          *string
 		Done, Archived *bool
+		Link, Notes    *string
 	}
 	if !read(w, r, &in) {
 		return
@@ -167,6 +178,12 @@ func update(w http.ResponseWriter, r *http.Request, u int) {
 	switch {
 	case in.Archived != nil:
 		res, err = db.Exec(`UPDATE tasks SET archived=$3 WHERE id=$1 AND user_id=$2`, id, u, *in.Archived)
+	case in.Link != nil || in.Notes != nil:
+		if in.Link != nil && !okLink(*in.Link) {
+			fail(w, 400, "Links must start with https://")
+			return
+		}
+		res, err = db.Exec(`UPDATE tasks SET link=COALESCE($3,link),notes=COALESCE($4,notes) WHERE id=$1 AND user_id=$2`, id, u, in.Link, in.Notes)
 	case in.Scope == "all":
 		res, err = db.Exec(`UPDATE tasks SET title=$3 WHERE id=$1 AND user_id=$2`, id, u, in.Title)
 	default:
@@ -232,13 +249,14 @@ func stats(w http.ResponseWriter, r *http.Request, u int) {
 type Goal struct {
 	Goal, Start, End string
 	Hours            float64
+	Sundays          bool
 }
 
 func rules(g Goal, a, b time.Time) []Task {
 	topics := strings.FieldsFunc(strings.ReplaceAll(g.Goal, " and ", ","), func(r rune) bool { return r == ',' || r == '\n' })
 	days := []string{}
 	for d := a; !d.After(b); d = d.AddDate(0, 0, 1) {
-		if d.Weekday() != time.Sunday {
+		if g.Sundays || d.Weekday() != time.Sunday {
 			days = append(days, d.Format(iso))
 		}
 	}
@@ -250,7 +268,7 @@ func rules(g Goal, a, b time.Time) []Task {
 			kind = "Revise and self-test: "
 		}
 		h := strconv.FormatFloat(g.Hours, 'g', -1, 64)
-		res = append(res, Task{Title: kind + t + " (" + h + " h)", Priority: 2, Start: d, End: d})
+		res = append(res, Task{Title: kind + t + " (" + h + " h)", Priority: 2, Start: d, End: d, Notes: "1. Study the idea of " + t + "\n2. Solve or build one small example\n3. Write down what was hard"})
 	}
 	return res
 }
@@ -261,7 +279,7 @@ func gemini(g Goal, a, b time.Time) []Task {
 	}
 	q, _ := json.Marshal(g)
 	body, _ := json.Marshal(map[string]any{
-		"contents":         []any{map[string]any{"parts": []any{map[string]string{"text": "Make a realistic study plan, one task per working day, Sundays off, with revision days. Return only a JSON array of {title,priority(1-3),start,end} with start=end in YYYY-MM-DD. Request: " + string(q)}}}},
+		"contents":         []any{map[string]any{"parts": []any{map[string]string{"text": "Make a realistic study plan, one task per working day, with revision days; include Sundays only if Sundays is true. Return only a JSON array of {title,priority(1-3),start,end,notes,link}. notes: short steps. link: an https official documentation home page you are sure exists, else empty string, with start=end in YYYY-MM-DD. Request: " + string(q)}}}},
 		"generationConfig": map[string]string{"responseMimeType": "application/json"}})
 	req, _ := http.NewRequest("POST", "https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent", bytes.NewReader(body))
 	req.Header.Set("x-goog-api-key", key)
@@ -319,6 +337,9 @@ func main() {
 	var err error
 	if db, err = sql.Open("postgres", os.Getenv("DATABASE_URL")); err != nil || db.Ping() != nil {
 		log.Fatal("Cannot connect to PostgreSQL; check DATABASE_URL")
+	}
+	if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS link TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''`); err != nil {
+		log.Fatal("migration: ", err)
 	}
 	m := http.NewServeMux()
 	m.HandleFunc("POST /api/register", account)
