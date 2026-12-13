@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GreenFlow</title>
+<style>
+body{background:#080B08;color:#F5F7F5;font:16px/1.5 system-ui,sans-serif;max-width:780px;margin:auto;padding:16px}
+section{background:#151C15;border:1px solid #23361f;border-radius:14px;padding:16px;margin:12px 0}
+input,select,textarea,button{font:inherit;background:#101610;color:inherit;border:1px solid #2c4526;border-radius:8px;padding:7px 10px;margin:3px}
+button{cursor:pointer}button.go{background:#76FF03;color:#080B08;font-weight:700}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.row span{flex:1;min-width:150px}.done span{text-decoration:line-through;color:#929C92}
+#ring{width:120px;height:120px;border-radius:50%;display:grid;place-items:center;transition:.4s;margin:auto}
+#ring b{background:#151C15;width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-size:24px}
+#heat{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:11px;gap:3px;overflow-x:auto}
+#heat i{background:#1d261d;border-radius:2px}textarea{width:95%}[hidden]{display:none!important}
+</style>
+<h1>GreenFlow</h1>
+<section id="login"><input id="nm" placeholder="Name (new users)"><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password (8+)"><button class="go" onclick="sign('login')">Log in</button><button onclick="sign('register')">Register</button></section>
+<main id="app" hidden>
+<div class="row"><span id="hi"></span><input type="date" id="day" onchange="load()"><button onclick="arch=!arch;load()">Archive</button><button onclick="localStorage.clear();location.reload()">Log out</button></div>
+<section><div id="ring"><b id="pct"></b></div><p id="sum" style="text-align:center"></p></section>
+<section><h2 id="head">Tasks</h2><div class="row"><input id="t" placeholder="Task title"><input type="date" id="s"><input type="date" id="e"><select id="p"><option value="1">High</option><option value="2" selected>Medium</option><option value="3">Low</option></select><button class="go" onclick="add()">Add task</button></div><div id="list"></div></section>
+<section><h2>Last 12 months</h2><div id="heat"></div></section>
+<section><h2>AI planner</h2><textarea id="g" placeholder="Java, DSA and Spring Boot"></textarea><div class="row">From <input type="date" id="ps"> to <input type="date" id="pe"> <input id="h" type="number" value="3" min="1" max="12" style="width:60px"> hours a day <button class="go" onclick="gen()">Generate plan</button></div><div id="prev"></div></section>
+</main>
+<p id="msg" role="alert"></p>
+<script>
+const $=i=>document.getElementById(i),iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let arch=false,draft=[];
+for(const i of['day','s','e','ps','pe'])$(i).value=iso(new Date);
+async function api(path,method='GET',body){
+ const r=await fetch('/api/'+path,{method,headers:{Authorization:'Bearer '+localStorage.token},body:body&&JSON.stringify(body)}),j=await r.json();
+ if(!r.ok){if(r.status==401&&path!='login'){localStorage.clear();$('app').hidden=true;$('login').hidden=false}$('msg').textContent=j.error;throw j}
+ $('msg').textContent='';return j}
+async function sign(k){const j=await api(k,'POST',{name:$('nm').value,email:$('em').value,password:$('pw').value});localStorage.token=j.token;localStorage.name=j.name;load()}
+function el(tag,text,fn){const x=document.createElement(tag);x.textContent=text;if(fn)x.onclick=fn;return x}
+const put=(id,b)=>api('tasks/'+id,'PUT',b).then(load);
+async function load(){
+ $('login').hidden=true;$('app').hidden=false;$('hi').textContent='Hello, '+localStorage.name;
+ const day=$('day').value,list=await api(`tasks?day=${day}&archived=${arch?1:0}`),st=await api('stats?day='+iso(new Date));
+ $('head').textContent=arch?'Archived tasks':'Tasks for '+day;$('list').replaceChildren();
+ if(!list.length)$('list').append(el('p',arch?'Nothing archived.':'No tasks for this day. Add one above.'));
+ for(const t of list){const r=el('div','');r.className='row'+(t.done?' done':'');
+  if(!arch){const c=el('input','');c.type='checkbox';c.checked=t.done;c.onchange=()=>put(t.id,{day,done:c.checked});r.append(c)}
+  r.append(el('span',`${t.title} · ${['High','Medium','Low'][t.priority-1]}`));
+  const edit=scope=>{const v=prompt('New title',t.title);if(v)put(t.id,{scope,day,title:v})};
+  if(arch)r.append(el('button','Restore',()=>put(t.id,{archived:false})),el('button','Delete forever',()=>confirm('Delete this task and its history?')&&api('tasks/'+t.id,'DELETE').then(load)));
+  else r.append(el('button','Edit this day',()=>edit('day')),el('button','Edit all',()=>edit('all')),el('button','Archive',()=>put(t.id,{archived:true})));
+  $('list').append(r)}
+ const done=list.filter(t=>t.done).length,n=arch?0:list.length,p=n?Math.round(done/n*1000)/10:0;
+ $('ring').style.background=`conic-gradient(#76FF03 ${p}%,#23361f 0)`;$('pct').textContent=p+'%';
+ $('sum').textContent=`${done} of ${n} done. Streak ${st.streak}, longest ${st.longest}, ${st.total} completed this year.`;
+ $('heat').replaceChildren();
+ for(let i=364;i>=0;i--){const d=new Date;d.setDate(d.getDate()-i);const k=iso(d),[a,b]=st.heat[k]||[0,0],c=el('i','');
+  if(a)c.style.background=['#24541a','#3a8c12','#56c20a','#76FF03'][Math.ceil(a/b*4)-1];c.title=`${k}: ${a} of ${b} (${b?Math.round(a/b*100):0}%)`;$('heat').append(c)}}
+async function add(){await api('tasks','POST',[{title:$('t').value,start:$('s').value,end:$('e').value,priority:+$('p').value}]);$('t').value='';load()}
+async function gen(){$('prev').textContent='Planning…';try{const j=await api('plan','POST',{goal:$('g').value,start:$('ps').value,end:$('pe').value,hours:+$('h').value});draft=j.tasks;show(j.source)}catch{$('prev').textContent=''}}
+function show(src){$('prev').replaceChildren(el('p',`${draft.length} tasks from ${src}. Edit or remove, then save.`),el('button','Save plan',async()=>{if(confirm('Add these tasks? Existing tasks stay unchanged.')){await api('tasks','POST',draft);$('prev').replaceChildren();load()}}));
+ draft.forEach((t,i)=>{const r=el('div','');r.className='row';const x=el('input','');x.value=t.title;x.style.flex=1;x.oninput=()=>t.title=x.value;r.append(el('small',t.start),x,el('button','Remove',()=>{draft.splice(i,1);show(src)}));$('prev').append(r)})}
+if(localStorage.token)load();
+</script></html>

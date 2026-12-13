@@ -1,0 +1,2 @@
+Verified on Ubuntu 24 with real PostgreSQL: Go build; register/login; task creation; single-day override leaves other days unchanged; completion; user isolation; archive/restore; stats; rule planner; unauthenticated rejection; page served; JavaScript syntax check.
+Not tested: Docker build/Compose, browser UI and mobile layout, Gemini calls, database restart, token expiry, permanent delete, longer streaks. No unit test files are included.
